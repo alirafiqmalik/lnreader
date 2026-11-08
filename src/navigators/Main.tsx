@@ -114,7 +114,7 @@ const MainNavigator = () => {
         fonts: DefaultTheme.fonts,
       }}
       linking={{
-        prefixes: ['lnreader://'],
+        prefixes: ['lnreader-personal://', 'lnreader://'],
         // Widget taps are routed by WidgetIntentHandler.
         filter: url => !isWidgetUrl(url),
         config: {
