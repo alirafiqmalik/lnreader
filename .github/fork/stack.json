@@ -5,14 +5,14 @@
   "patches": [
     {
       "branch": "dev/fork-android",
-      "base": "e0a9af1325ebc63bd8c175af6fa5cc65bc960491",
-      "head": "94ad305157ed77224cdd8ef02d133c47a39fe663",
+      "base": "8bbc3f26c9d4c5fd3e4767bc6d6ef59be80bd91b",
+      "head": "69d6f924f27f4e26186b1dd06fda9b05691114f4",
       "pr": null
     },
     {
       "branch": "dev/tablet-ui",
-      "base": "e0a9af1325ebc63bd8c175af6fa5cc65bc960491",
-      "head": "52953f396f16f7d603b4d684122abec68ef384b8",
+      "base": "8bbc3f26c9d4c5fd3e4767bc6d6ef59be80bd91b",
+      "head": "34a2a909fa0ff23cbcb7a8b49d650987737900e5",
       "pr": null
     }
   ],
