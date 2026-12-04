@@ -141,6 +141,7 @@ jobs:
         run: |
           mkdir -p app/build/intermediates/sourcemaps/react/release
           ./gradlew :app:assembleRelease --build-cache --parallel --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' \
             -PreactNativeArchitectures=arm64-v8a,x86_64 -PreleaseAbiSplits=true \
             -PforkVersionCode="$VERSION_CODE" \
             -PforkVersionName="personal-$VERSION_CODE.${SOURCE_SHA:0:8}" --stacktrace
