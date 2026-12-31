@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Chapter rename timing</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: var(--foreground, CanvasText);
+    --paper: var(--background, Canvas);
+    --muted-text: color-mix(in srgb, var(--ink) 72%, var(--paper));
+    --line: var(--border, color-mix(in srgb, var(--ink) 18%, var(--paper)));
+    --grid: color-mix(in srgb, var(--ink) 11%, transparent);
+    --lane: color-mix(in srgb, var(--ink) 5%, transparent);
+    --request: #2866d8;
+    --parse: #168c80;
+    --save: #8b60d6;
+    --recount: #dc780f;
+    --wait: color-mix(in srgb, var(--ink) 28%, var(--paper));
+    --pace: color-mix(in srgb, var(--ink) 50%, var(--paper));
+    --gutter: 4.5rem;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; color: var(--ink); font: 14px/1.5 var(--font-sans, system-ui, sans-serif); }
+  main, header, section { min-width: 0; display: grid; gap: 8px; }
+  main { gap: 16px; }
+  h1, h2, p, figure { margin: 0; }
+  h1 { font-size: 22px; line-height: 1.25; }
+  h2 { font-size: 15px; }
+  p, .muted { color: var(--muted-text); }
+  button, select { color: inherit; background: var(--card, Canvas); font: inherit; max-width: 100%;
+    min-height: 34px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  button { cursor: pointer; }
+  #play { font-weight: 650; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--request); outline-offset: 2px; }
+  button:disabled { opacity: .55; cursor: default; }
+  .controls, .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .playback { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+  #position { width: 100%; margin: 0; accent-color: var(--request); }
+  .fine, .legend, .lane-label, .axis, .phase { font-size: 12px; }
+  .number { font-variant-numeric: tabular-nums; }
+  #clock { min-width: 9ch; text-align: right; }
+  .swatch { display: inline-block; width: 13px; height: 9px; border-radius: 2px; margin-right: 4px; }
+  .panels { display: grid; gap: 12px; }
+  .panel { display: grid; gap: 6px; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .rows { position: relative; display: grid; gap: 5px; }
+  .lane { display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); align-items: center; }
+  .lane-label { padding-right: 9px; white-space: nowrap; }
+  .track { position: relative; height: 21px; background: var(--lane); border-radius: 4px; }
+  .track::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(90deg, var(--grid) 0 1px, transparent 1px 25%); }
+  .db .track { box-shadow: inset 0 0 0 1px var(--line); }
+  .db .lane-label { font-weight: 650; }
+  .bar { position: absolute; inset-block: 2px; overflow: hidden; border-radius: 3px; }
+  .bar::before, .bar::after { content: ""; position: absolute; inset: 0; background: var(--fill); }
+  .bar::before { opacity: .31; }
+  .bar::after { clip-path: inset(0 var(--remaining) 0 0); }
+  .request { --fill: var(--request); }
+  .parse { --fill: var(--parse); }
+  .save { --fill: var(--save); }
+  .recount { --fill: var(--recount); }
+  .wait { --fill: var(--wait); }
+  .pace { --fill: var(--pace); }
+  .repeat { --fill: repeating-linear-gradient(115deg, var(--recount) 0 8px, var(--save) 8px 11px); }
+  .swatch { background: var(--fill); }
+  .bar.repeat { border-inline-end: 1px solid var(--paper); }
+  .bar.wait::before { border: 1px solid var(--ink); }
+  .bar.pace { inset-block: 9px; }
+  .bar.recount { min-width: 2px; z-index: 1; }
+  .bar-label { position: absolute; inset: 0 3px; z-index: 1; overflow: hidden; white-space: nowrap;
+    text-align: center; font: 650 11px/17px var(--font-sans, system-ui, sans-serif);
+    color: #fff; text-shadow: 0 1px 2px #222; }
+  .bar-label { opacity: .7; }
+  .bar.active .bar-label { opacity: 1; }
+  .playhead { position: absolute; inset: -3px 0 -3px var(--gutter); pointer-events: none; }
+  .playhead i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+  .axis { display: flex; justify-content: space-between; margin-left: var(--gutter); color: var(--muted-text); }
+  .detail { border-top: 1px solid var(--line); padding-top: 12px; }
+  .detail .head { flex-wrap: wrap; }
+  .grids { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  figure { min-width: 0; display: grid; gap: 5px; align-content: start; }
+  figcaption { font-weight: 650; }
+  canvas { width: 100%; max-width: 216px; height: auto; display: block; }
+  .phase { min-height: 1.5em; }
+    main > section[aria-label="Update timing comparison"] { background: #ffffff; border: 1px solid var(--line); border-radius: 7px; padding: 14px; }
+  .captions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .caption-card { background: #f8fafc; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-size: 12.5px; line-height: 1.4; }
+  .caption-card strong { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+  .caption-card.before strong { color: #8c3b37; }
+  .caption-card.after strong { color: #19684f; }
+  @media (max-width: 560px) { .captions { grid-template-columns: 1fr; } }
+  @media (max-width: 420px) {
+    :root { --gutter: 3.85rem; }
+    .lane-label { font-size: 11px; }
+    .plot-time { font-size: 11px; }
+  }
+</style>
+<main>
+  <header>
+    <h1>Faster chapter rename saves</h1>
+    <p>Six generated books have 4,000 chapters each. Three workers check them, and one SQLite queue saves them. The step times come from tests on a Pixel 7a. The start of the task and the final notification are not included.</p>
+  </header>
+  <div class="controls">
+    <label for="scenario">Scenario</label>
+    <select id="scenario">
+      <option value="4000">Every title changed</option>
+      <option value="100">100 titles changed</option>
+      <option value="1">1 title changed</option>
+    </select>
+    <button id="play" type="button">Play</button>
+    <button id="step" type="button">Next step</button>
+    <button id="reset" type="button">Reset</button>
+  </div>
+  <section aria-label="Update timing comparison">
+    <div class="playback">
+      <input id="position" type="range" min="0" value="0" aria-label="Time in the simulation">
+      <output class="muted number plot-time" id="clock" for="position"></output>
+    </div>
+    <div class="legend muted">
+      <span><i class="swatch request"></i>Request</span>
+      <span><i class="swatch parse"></i>Parse</span>
+      <span><i class="swatch wait"></i>Wait for SQLite</span>
+      <span><i class="swatch save"></i>Save</span>
+      <span id="recount-key"><i class="swatch recount"></i>Recount</span>
+      <span><i class="swatch pace"></i>One-second wait</span>
+    </div>
+    <div class="panels" id="panels"></div>
+    <div class="axis number" id="axis" aria-hidden="true"></div>
+    <div class="captions">
+      <div class="caption-card before"><strong>Before</strong><span id="caption-before"></span></div>
+      <div class="caption-card after"><strong>This PR</strong><span id="caption-after"></span></div>
+    </div>
+  </section>
+  <section class="detail" id="detail">
+    <div class="head">
+      <h2>Inside one save</h2>
+      <button id="inspect" type="button">Inspect first save</button>
+    </div>
+    <p class="fine">Each square is a chapter. Purple marks a renamed chapter. Orange shows a recount that reads the book.</p>
+    <div class="grids">
+      <figure>
+        <figcaption>Before</figcaption>
+        <canvas id="before-grid" width="480" height="300" role="img" aria-label="Chapters marked before the fix"></canvas>
+        <p class="phase" id="before-phase"></p>
+        <p class="fine number" id="before-count"></p>
+      </figure>
+      <figure>
+        <figcaption>This PR</figcaption>
+        <canvas id="fix-grid" width="480" height="300" role="img" aria-label="Chapters marked with the fix"></canvas>
+        <p class="phase" id="fix-phase"></p>
+        <p class="fine number" id="fix-count"></p>
+      </figure>
+    </div>
+  </section>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const slider = byId('position');
+  const play = byId('play');
+  const titles = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const requestTime = [0.4,0.4,0.4,0.4,0.4,0.4];
+  const markTime = 0.0000136;
+  const recountTime = 0.0006891;
+  const setupTime = 0.006816;
+  const paceTime = 1;
+  const parseTime = 0.302;
+  const saveTime = 0.5568;
+  const chapters = 4000;
+  const ticksPerUnit = 1000;
+  const format = new Intl.NumberFormat('en-US');
+  const labels = {
+    request: 'Request', parse: 'Parse', wait: 'Wait for SQLite', save: 'Save',
+    repeat: 'Mark and recount each row', recount: 'Recount', pace: 'One-second wait'
+  };
+
+  function schedule(renames, fix) {
+    const rows = Array.from({length: 4}, () => []);
+    const writes = [];
+    const pending = [];
+    const renaming = fix && renames > 1;
+    let available = 0;
+    let nextTitle = 0;
+    let end = 0;
+
+    function add(row, kind, start, finish, title, label = labels[kind]) {
+      rows[row].push({kind, start, finish, title, label});
+    }
+    function later(time, run) {
+      pending.push({time, run});
+    }
+    function take(worker, start) {
+      if (nextTitle === titles.length) return;
+      const index = nextTitle++;
+      const title = titles[index];
+      const received = start + requestTime[index];
+      const parsed = received + parseTime;
+      add(worker, 'request', start, received, title);
+      add(worker, 'parse', received, parsed, title);
+      later(parsed, () => queueWrite(parsed, worker, title, Boolean(renames)));
+    }
+    function queueWrite(ready, worker, title, isRename) {
+      const start = Math.max(ready, available);
+      if (ready < start) add(worker, 'wait', ready, start, title);
+      if (isRename) {
+        let finish;
+        if (renaming) {
+          const marking = start + setupTime;
+          const recounted = marking + renames * markTime;
+          finish = recounted + recountTime + setupTime;
+          add(3, 'save', start, marking, title, 'Suspend row trigger');
+          for (let first = 0; first < renames; first += 500) {
+            const last = Math.min(renames, first + 500);
+            add(3, 'save', marking + first * markTime, marking + last * markTime,
+              title, 'Mark chapters ' + (first + 1) + '–' + last);
+          }
+          add(3, 'recount', recounted, recounted + recountTime, title, 'Recount once');
+          add(3, 'save', recounted + recountTime, finish, title, 'Restore trigger and commit');
+        } else {
+          finish = start + renames * (markTime + recountTime);
+          if (renames === 1) {
+            add(3, 'save', start, start + markTime, title, 'Mark one rename');
+            add(3, 'recount', start + markTime, finish, title, 'Recount after the rename');
+          } else {
+            add(3, 'repeat', start, finish, title);
+          }
+        }
+        available = finish;
+        writes.push({title, start, finish, renaming, renames});
+        add(worker, 'save', start, finish, title, 'Mark chapter renames');
+        later(finish, () => queueWrite(finish, worker, title, false));
+      } else {
+        const finish = start + saveTime;
+        available = finish;
+        add(3, 'save', start, finish, title, 'Save chapter names and updates');
+        add(worker, 'save', start, finish, title, 'Save chapter names and updates');
+        const paced = finish + paceTime;
+        add(worker, 'pace', finish, paced, title);
+        later(paced, () => take(worker, paced));
+        end = Math.max(end, paced);
+      }
+    }
+    for (let worker = 0; worker < 3; worker++) take(worker, 0);
+    while (pending.length) {
+      pending.sort((left, right) => left.time - right.time);
+      pending.shift().run();
+    }
+    return {rows, writes, end, recounts: titles.length * (renaming ? 1 : renames)};
+  }
+
+  let runs;
+  let horizon;
+  let events;
+  let now;
+  let frame = null;
+  const gridOrder = Array.from({length: chapters}, (_, cell) => cell)
+    .map(cell => (cell * 7) % chapters);
+
+  function create(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text) element.textContent = text;
+    return element;
+  }
+
+  function drawPanel(run) {
+    const panel = create('div', 'panel');
+    panel.dataset.arm = run.id;
+    const head = create('div', 'head');
+    run.status = create('span', 'fine muted number');
+    head.append(create('h2', '', run.name), run.status);
+    const rows = create('div', 'rows');
+    run.bars = [];
+    for (const [index, segments] of run.rows.entries()) {
+      const isDatabase = index === 3;
+      const lane = create('div', isDatabase ? 'lane db' : 'lane');
+      const name = isDatabase ? 'SQLite' : 'Worker ' + (index + 1);
+      const track = create('div', 'track');
+      track.setAttribute('aria-label', name + ' timeline');
+      for (const segment of segments) {
+        const span = create('span', 'bar ' + segment.kind);
+        span.style.left = 100 * segment.start / horizon + '%';
+        span.style.width = 100 * (segment.finish - segment.start) / horizon + '%';
+        span.title = segment.title + ' · ' + segment.label;
+        if (isDatabase && segment.kind === 'repeat') {
+          const scans = run.writes.find(write => write.title === segment.title).renames;
+          span.title += ' · ' + scans + (scans === 1 ? ' recount' : ' recounts');
+        }
+        // A narrow bar has no space for the letter of its book.
+        if ((segment.kind === 'request' && (segment.finish - segment.start) / horizon > .04) || (isDatabase && segment.kind === 'repeat')) {
+          span.append(create('span', 'bar-label', segment.title));
+        }
+        track.append(span);
+        run.bars.push({span, segment});
+      }
+      lane.append(create('span', 'lane-label', name), track);
+      rows.append(lane);
+    }
+    const playhead = create('div', 'playhead');
+    run.cursor = create('i');
+    playhead.append(run.cursor);
+    rows.append(playhead);
+    panel.append(head, rows);
+    return panel;
+  }
+
+  function saveState(run, time) {
+    const write = run.writes.findLast(item => item.start <= time);
+    if (!write) return {title: '', marked: 0, scans: 0, scan: -1, phase: 'Waiting for SQLite'};
+    const {title, start, finish, renaming, renames} = write;
+    if (time >= finish) {
+      return {title, marked: renames, scans: renaming ? 1 : renames, scan: -1, phase: 'Rename marks committed'};
+    }
+    const elapsed = time - start;
+    if (!renaming) {
+      const cycle = markTime + recountTime;
+      const scans = Math.min(renames, Math.floor(elapsed / cycle));
+      const within = elapsed - scans * cycle;
+      const recounting = within >= markTime;
+      return {title, marked: scans + Number(recounting), scans,
+        scan: recounting ? (within - markTime) / recountTime : -1,
+        phase: recounting ? 'Recount after a rename' : 'Mark one rename'};
+    }
+    const markElapsed = Math.max(0, elapsed - setupTime);
+    const markEnd = renames * markTime;
+    if (elapsed < setupTime) {
+      return {title, marked: 0, scans: 0, scan: -1, phase: 'Suspend row trigger'};
+    }
+    if (markElapsed < markEnd) {
+      return {title, marked: Math.floor(markElapsed / markTime), scans: 0, scan: -1,
+        phase: 'Mark 500 chapters per statement'};
+    }
+    const scan = (markElapsed - markEnd) / recountTime;
+    return {title, marked: renames, scans: Number(scan >= 1), scan: scan < 1 ? scan : -1,
+      phase: scan < 1 ? 'Recount once' : 'Restore trigger and commit'};
+  }
+
+  function drawGrid(run, state) {
+    const row = state.scan < 0 ? -1 : Math.min(49, Math.floor(state.scan * 50));
+    const signature = [state.title, state.marked, state.scans, row, state.phase].join('/');
+    if (signature === run.signature) return;
+    run.signature = signature;
+    const canvas = byId(run.id + '-grid');
+    const context = canvas.getContext('2d');
+    const colors = getComputedStyle(document.documentElement);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = colors.color;
+    context.globalAlpha = .13;
+    for (let cell = 0; cell < chapters; cell++) {
+      context.fillRect((cell % 80) * 6, Math.floor(cell / 80) * 6, 5, 5);
+    }
+    context.globalAlpha = 1;
+    context.fillStyle = colors.getPropertyValue('--save').trim();
+    for (let index = 0; index < state.marked; index++) {
+      const cell = gridOrder[index];
+      context.fillRect((cell % 80) * 6, Math.floor(cell / 80) * 6, 5, 5);
+    }
+    if (row >= 0) {
+      context.fillStyle = colors.getPropertyValue('--recount').trim();
+      context.globalAlpha = .84;
+      context.fillRect(0, row * 6, canvas.width - 1, 5);
+      context.globalAlpha = 1;
+    }
+    byId(run.id + '-phase').textContent = (state.title ? 'Novel ' + state.title + ' · ' : '') + state.phase;
+    const counts = format.format(state.marked) + ' marked · ' + format.format(state.scans) + ' ' +
+      (state.scans === 1 ? 'recount' : 'recounts');
+    byId(run.id + '-count').textContent = counts;
+    canvas.setAttribute('aria-label', run.name + ': ' + counts);
+  }
+
+  function update(time) {
+    now = time;
+    slider.value = Math.round(time * ticksPerUnit);
+    byId('clock').textContent = time.toFixed(1) + ' / ' + horizon.toFixed(1) + ' s';
+    slider.setAttribute('aria-valuetext', time.toFixed(1) + ' of ' + horizon.toFixed(1) + ' seconds');
+    byId('step').disabled = time >= horizon;
+    for (const run of runs) {
+      run.cursor.style.left = 100 * time / horizon + '%';
+      for (const {span, segment} of run.bars) {
+        const progress = Math.max(0, Math.min(1, (time - segment.start) / (segment.finish - segment.start)));
+        span.style.setProperty('--remaining', 100 * (1 - progress) + '%');
+        span.classList.toggle('active', progress > 0 && progress < 1);
+      }
+      const done = run.rows[3].filter(segment =>
+        segment.label === 'Save chapter names and updates' && segment.finish <= time).length;
+      run.status.textContent = done + '/6 saved · ' + run.end.toFixed(1) + ' s total';
+      if (!byId('detail').hidden) drawGrid(run, saveState(run, time));
+    }
+  }
+
+  function pause() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    play.textContent = 'Play';
+  }
+
+  function reset() {
+    pause();
+    const renames = Number(byId('scenario').value);
+    runs = [
+      {id: 'before', name: 'Before', ...schedule(renames, false)},
+      {id: 'fix', name: 'This PR', ...schedule(renames, true)}
+    ];
+    horizon = Math.ceil(Math.max(...runs.map(run => run.end)) * 10) / 10;
+    events = [...new Set(runs.flatMap(run => run.rows.flatMap(row =>
+      row.flatMap(segment => [segment.start, segment.finish]))).concat(horizon))].sort((a, b) => a - b);
+    slider.max = horizon * ticksPerUnit;
+    byId('detail').hidden = renames < 2;
+    byId('recount-key').hidden = !renames;
+    byId('panels').replaceChildren(...runs.map(drawPanel));
+    byId('axis').replaceChildren(...[0, .25, .5, .75, 1].map(part =>
+      create('span', '', (part * horizon).toFixed(1) + (part === 1 ? ' s' : ''))));
+    const captions = renames > 1
+      ? ['The app recounts the book after each renamed chapter. That is ' + format.format(runs[0].recounts) + ' recounts for six books.',
+         'The app marks all renamed chapters, then recounts each book once. That is 6 recounts.']
+      : renames === 1
+      ? ['The app marks the renamed chapter and recounts the book once.',
+         'Nothing changes for a single rename.']
+      : ['No titles changed, so there is no rename recount.',
+         'Nothing changes when no titles changed.'];
+    byId('caption-before').textContent = captions[0];
+    byId('caption-after').textContent = captions[1];
+    update(0);
+  }
+
+  play.addEventListener('click', () => {
+    if (frame !== null) return pause();
+    if (now >= horizon) update(0);
+    const from = now;
+    const start = performance.now();
+    play.textContent = 'Pause';
+    function tick(time) {
+      update(Math.min(horizon, from + (time - start) * horizon / 8500));
+      if (now < horizon) frame = requestAnimationFrame(tick);
+      else pause();
+    }
+    frame = requestAnimationFrame(tick);
+  });
+  byId('step').addEventListener('click', () => {
+    pause();
+    update(events.find(time => time > now + 1e-8) ?? horizon);
+  });
+  slider.addEventListener('input', () => {
+    pause();
+    update(Number(slider.value) / ticksPerUnit);
+  });
+  byId('reset').addEventListener('click', reset);
+  byId('scenario').addEventListener('change', reset);
+  function inspectFirstSave() {
+    pause();
+    const first = runs[0].writes[0];
+    const cycle = markTime + recountTime;
+    const nearEndOfMarking = setupTime + first.renames * markTime * .9;
+    const completedRecounts = Math.floor(nearEndOfMarking / cycle);
+    update(first.start + completedRecounts * cycle + markTime + recountTime / 2);
+  }
+
+  byId('inspect').addEventListener('click', inspectFirstSave);
+  reset();
+  inspectFirstSave();
+</script>
+</html>

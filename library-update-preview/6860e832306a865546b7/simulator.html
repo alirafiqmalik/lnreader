@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Library Update after a refused check</title>
+<style>
+  /* The colors and the frame are the same as in timeline.html. */
+  :root { color-scheme: light; --ink: #000; --muted: #474747; --line: #d1d1d1; --soft: #f8fafc;
+    --request: #2866d8; --refused: #c9372c; --pace: #dc780f; --request-text: #1d4fae; --ok-text: #19684f; --refused-text: #a32a20; --pace-text: #8f4a00;
+    --code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 14px/1.5 system-ui, sans-serif; }
+  main { display: grid; gap: 16px; max-width: 1000px; margin: 0 auto; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: 22px; line-height: 1.25; }
+  header { display: grid; gap: 8px; }
+  header p { max-width: 90ch; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+  button { min-height: 34px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--request); }
+  button:disabled { opacity: .55; cursor: default; }
+  #play { font-weight: 650; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--request); outline-offset: 2px; }
+  section { padding: 14px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+  .playback { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-bottom: 8px; }
+  #position { width: 100%; margin: 0; accent-color: var(--request); }
+  #clock, .time, .value, .count, .gap { font-variant-numeric: tabular-nums; }
+  #clock { min-width: 11ch; text-align: right; color: var(--muted); }
+  .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .column { display: grid; gap: 8px; grid-template-rows: auto auto auto auto 1fr; }
+  h2 { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; }
+  .state { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .card { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  h3 { margin-bottom: 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin: 0 -6px; padding: 0 6px 0 3px; border-left: 3px solid transparent; border-radius: 3px; font: 11.5px/18px var(--code); white-space: nowrap; }
+  .line code { padding-left: calc(var(--level) * 10px); font: inherit; }
+  .count { color: var(--muted); }
+  .line.never .count { color: var(--refused-text); font-weight: 700; }
+  .line.on.try { border-color: var(--request); background: rgb(40 102 216 / .15); }
+  .line.on.catch { border-color: var(--refused); background: rgb(201 55 44 / .15); }
+  .line.on.finally { border-color: var(--pace); background: rgb(220 120 15 / .18); }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center; }
+  .value { font-size: 17px; font-weight: 700; line-height: 1.3; }
+  .label { font-size: 11.5px; color: var(--muted); }
+  .checked .value.some { color: var(--ok-text); }
+  .refused .value { color: var(--refused-text); }
+  .request { display: grid; grid-template-columns: 51px minmax(0, 1fr) auto; align-items: center; gap: 6px; height: 25px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--soft); font-size: 12.5px; white-space: nowrap; }
+  .time { font: 11.5px var(--code); color: var(--muted); }
+  .badge { padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700; line-height: 18px; background: rgb(40 102 216 / .13); color: var(--request-text); }
+  .badge.ok { background: rgb(25 104 79 / .14); color: var(--ok-text); }
+  .badge.err { background: rgb(201 55 44 / .13); color: var(--refused-text); }
+  .gap { height: 20px; text-align: center; font: 11.5px/20px var(--code); white-space: nowrap; }
+  .gap.bad { color: var(--refused-text); }
+  .gap.wait { color: var(--pace-text); }
+  .gap.good { color: var(--ok-text); }
+  .events > * { visibility: hidden; }
+  .events > .shown { visibility: visible; }
+  .caption { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); font-size: 12.5px; line-height: 1.4; }
+  @media (max-width: 600px) { .columns { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+</style>
+<main>
+  <header>
+    <h1>Library Update after a refused check</h1>
+    <p>This page plays back two recorded updates on a Pixel 7a, before and with this PR. Both check the same six books from one test source. The source refuses the first request, and then any request less than one second after its last answer.</p>
+  </header>
+  <div class="controls">
+    <button id="play" type="button">Play</button>
+    <button id="step" type="button">Next step</button>
+    <button id="reset" type="button">Reset</button>
+  </div>
+  <section aria-label="Update before and with this PR">
+    <div class="playback">
+      <input id="position" type="range" min="0" value="0" aria-label="Time since the start of the update">
+      <output id="clock" for="position"></output>
+    </div>
+    <div class="columns" id="columns"></div>
+  </section>
+</main>
+<script>
+  // Times are in seconds since the tap on Update Category.
+  const runs = [{"id":"before","name":"Before","caption":"Each refusal goes to catch, so sleep(1000) never runs. The next request comes too soon, and the source refuses it too.","end":3.201,"books":[{"requested":0.292,"answered":0.728,"refused":true,"saved":null,"slept":false},{"requested":0.734,"answered":1.195,"refused":true,"saved":null,"slept":false},{"requested":1.197,"answered":1.691,"refused":true,"saved":null,"slept":false},{"requested":1.746,"answered":2.189,"refused":true,"saved":null,"slept":false},{"requested":2.204,"answered":2.654,"refused":true,"saved":null,"slept":false},{"requested":2.668,"answered":3.139,"refused":true,"saved":null,"slept":false}]},{"id":"after","name":"This PR","caption":"The wait is in finally, so it also runs after the refusal. The source accepts the other five books.","end":12.65,"books":[{"requested":0.264,"answered":0.712,"refused":true,"saved":null,"slept":true},{"requested":1.753,"answered":2.426,"refused":false,"saved":3.521,"slept":true},{"requested":4.55,"answered":5.201,"refused":false,"saved":5.8,"slept":true},{"requested":6.834,"answered":7.581,"refused":false,"saved":8.615,"slept":true},{"requested":9.641,"answered":10.208,"refused":false,"saved":10.579,"slept":true},{"requested":11.623,"answered":12.197,"refused":false,"saved":12.602,"slept":false}]}];
+  const byId = id => document.getElementById(id);
+  const slider = byId('position'), play = byId('play');
+  const horizon = Math.max(...runs.map(run => run.end));
+  let now = 0, frame = null;
+
+  // The loop of updateSourceQueue. Each line has its indent, its text, and the block that colors it.
+  const loop = {
+    before: [[0, 'for (const novel of sourceQueue) {'], [1, 'try {'], [2, 'await updateNovel(…);', 'try', 'request'], [2, 'await sleep(1000);', 'try', 'sleep'],
+      [1, '} catch (error) {'], [2, 'showToast(…);', 'catch', 'error'], [1, '} finally {'], [2, 'publishProgress();', 'finally', 'progress'], [1, '}'], [0, '}']],
+    after: [[0, 'for (const novel of sourceQueue) {'], [1, 'try {'], [2, 'await updateNovel(…);', 'try', 'request'],
+      [1, '} catch (error) {'], [2, 'showToast(…);', 'catch', 'error'], [1, '} finally {'], [2, 'if (hasNextCheck) await sleep(1000);', 'finally', 'sleep'], [2, 'publishProgress();', 'finally', 'progress'], [1, '}'], [0, '}']],
+  };
+  const since = seconds => seconds < .1 ? Math.round(seconds * 1000) + ' ms' : seconds.toFixed(2) + ' s';
+
+  function create(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text) element.textContent = text;
+    return element;
+  }
+
+  function draw(run) {
+    const column = create('div', 'column'), title = create('h2', '', run.name);
+    run.state = create('span', 'state');
+    title.append(run.state);
+
+    // When each line of code ran, from the recorded requests and saves.
+    const calls = { request: [], sleep: [], error: [], progress: [] };
+    run.books.forEach((book, index) => {
+      const done = book.saved ?? book.answered, next = run.books[index + 1];
+      calls.request.push([book.requested, done]);
+      if (book.refused) calls.error.push([done, done]);
+      if (book.slept) calls.sleep.push([done, next.requested]);
+      calls.progress.push(book.slept ? [next.requested, next.requested] : [done, done]);
+    });
+    const code = create('div', 'card');
+    code.append(create('h3', '', 'Update loop, and how often each call ran'));
+    run.lines = loop[run.id].map(([level, text, block, call]) => {
+      const line = create('div', 'line' + (block ? ' ' + block : '')), content = create('code', '', text), count = create('span', 'count');
+      line.style.setProperty('--level', level);
+      line.append(content, count);
+      code.append(line);
+      return { line, count, call, calls: calls[call] };
+    }).filter(entry => entry.call);
+
+    const stats = create('div', 'card stats');
+    run.values = ['checked', 'refused', 'elapsed'].map((kind, index) => {
+      const stat = create('div', kind), value = create('div', 'value');
+      stat.append(value, create('div', 'label', ['Books checked', 'Refused', 'Update time'][index]));
+      stats.append(stat);
+      return value;
+    });
+
+    const events = create('div', 'card events');
+    const heading = create('h3', 'shown', 'Requests to the source');
+    events.append(heading);
+    run.rows = run.books.flatMap((book, index) => {
+      const row = create('div', 'request'), badge = create('span', 'badge'), next = run.books[index + 1];
+      row.append(create('span', 'time', book.requested.toFixed(2) + ' s'), create('span', '', 'Book ' + (index + 1)), badge);
+      events.append(row);
+      const rows = [{ row, from: book.requested, show: time => {
+        const state = time < book.answered ? ['Request', ''] : book.refused ? ['Refused, HTTP 429', 'err'] : time < book.saved ? ['Save', ''] : ['Saved', 'ok'];
+        badge.textContent = state[0];
+        badge.className = 'badge ' + state[1];
+      } }];
+      if (next) {
+        const gap = create('div', 'gap'), length = since(next.requested - book.answered);
+        events.append(gap);
+        rows.push({ row: gap, from: book.saved ?? book.answered, show: time => {
+          const waiting = book.slept && time < next.requested;
+          gap.textContent = waiting ? '↓ sleep(1000)' : (book.slept ? '✓ waited, ' : '✗ no wait, ') + length + ' after the last answer';
+          gap.className = 'gap ' + (waiting ? 'wait' : book.slept ? 'good' : 'bad');
+        } });
+      }
+      return rows;
+    });
+    const caption = create('p', 'caption', run.caption);
+    caption.id = 'caption-' + run.id;
+    column.append(title, code, stats, events, caption);
+    return column;
+  }
+
+  function update(time) {
+    now = time;
+    slider.value = Math.round(time * 1000);
+    byId('clock').textContent = time.toFixed(1) + ' / ' + horizon.toFixed(1) + ' s';
+    slider.setAttribute('aria-valuetext', time.toFixed(1) + ' of ' + horizon.toFixed(1) + ' seconds');
+    byId('step').disabled = time >= horizon;
+    for (const run of runs) {
+      const finished = time >= run.end;
+      run.state.textContent = finished ? 'Finished' : time > 0 ? 'Running' : 'Ready';
+      for (const { line, count, calls } of run.lines) {
+        // A short call stays highlighted for 0.3 s, so that the reader can see it.
+        line.classList.toggle('on', !finished && calls.some(([from, to]) => time >= from && time < Math.max(to, from + .3)));
+        const ran = calls.filter(([from]) => time >= from).length;
+        count.textContent = ran + '×';
+        line.classList.toggle('never', finished && ran === 0);
+      }
+      const checked = run.books.filter(book => book.saved !== null && time >= book.saved).length;
+      run.values[0].textContent = checked + ' of ' + run.books.length;
+      run.values[0].classList.toggle('some', checked > 0);
+      run.values[1].textContent = run.books.filter(book => book.refused && time >= book.answered).length;
+      run.values[2].textContent = Math.min(time, run.end).toFixed(1) + ' s';
+      for (const { row, from, show } of run.rows) {
+        show(time);
+        row.classList.toggle('shown', time >= from);
+      }
+    }
+  }
+  function pause() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    play.textContent = 'Play';
+  }
+  byId('columns').append(...runs.map(draw));
+  slider.max = Math.round(horizon * 1000);
+  const moments = [...new Set(runs.flatMap(run => [run.end, ...run.books.flatMap(book => [book.requested, book.answered, book.saved ?? book.answered])]))].sort((a, b) => a - b);
+  play.addEventListener('click', () => {
+    if (frame !== null) return pause();
+    if (now >= horizon) update(0);
+    const from = now, start = performance.now();
+    play.textContent = 'Pause';
+    // The page plays the updates at their real speed.
+    function tick(time) {
+      update(Math.min(horizon, from + (time - start) / 1000));
+      if (now < horizon) frame = requestAnimationFrame(tick);
+      else pause();
+    }
+    frame = requestAnimationFrame(tick);
+  });
+  byId('step').addEventListener('click', () => { pause(); update(moments.find(time => time > now + 1e-6) ?? horizon); });
+  slider.addEventListener('input', () => { pause(); update(Number(slider.value) / 1000); });
+  byId('reset').addEventListener('click', () => { pause(); update(0); });
+  update(0);
+</script>
+</html>
